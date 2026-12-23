@@ -1,4 +1,5 @@
 #include "bnb_bounds.h"
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -31,5 +32,12 @@ int main() {
     const auto rounded_edges = make_edges({1.2, 1.2, 3.2}, 1);
     if (compute_cycle_packing_LB({triangle}, signs, rounded_edges, 1) != 0.0) {
         throw std::runtime_error("rounded cycle bound must be clamped at zero");
+    }
+
+    const auto expired = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+    try {
+        compute_cycle_packing_LB({triangle}, signs, integer_edges, 1, &expired);
+        throw std::runtime_error("expired bound deadline was ignored");
+    } catch (const BnBTimeout&) {
     }
 }

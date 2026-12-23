@@ -1106,7 +1106,14 @@ void visit_bnb_node(
     }
 
     ++context.nodes;
-    double LB = compute_cycle_packing_LB(i_cycles, fixed_signs, i_edges, scale);
+    double LB;
+    try {
+        LB = compute_cycle_packing_LB(i_cycles, fixed_signs, i_edges, scale,
+                                     context.time_limited ? &context.deadline : nullptr);
+    } catch (const BnBTimeout&) {
+        context.timed_out = true;
+        return;
+    }
     context.open_nodes[token] = LB;
     if (context.time_limited && std::chrono::steady_clock::now() >= context.deadline) {
         context.timed_out = true;
