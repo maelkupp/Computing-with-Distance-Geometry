@@ -42,7 +42,10 @@ def main():
                         "--density", str(density), "--weight-min", str(weight_min),
                         "--weight-max", str(weight_max), "--seed", str(seed),
                         "--output", str(instance),
-                    ], check=True)
+                        "--problem", config.get("reduction_problem", "random-blp"),
+                        "--relation", config.get("relation", "<="),
+                    ] + (["--no-feasible"] if not config.get("feasible", True) else []),
+                        check=True, cwd=ROOT)
                     for name, command in config["solvers"].items():
                         command = [str(part).format(instance=instance, executable_dir=executable_dir)
                                    for part in command]
@@ -52,6 +55,7 @@ def main():
                                        str(config.get("scale", 1)), "--seed", str(seed),
                                        "--time-limit", str(config.get("time_limit", 0))],
                             check=False, capture_output=True, text=True,
+                            cwd=ROOT,
                         )
                         try:
                             record = json.loads(completed.stdout.strip().splitlines()[-1])

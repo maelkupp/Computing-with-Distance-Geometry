@@ -7,9 +7,9 @@ from pathlib import Path
 
 executables = sys.argv[1:]
 instances = [
-    (Path(__file__).with_name("triangle.dat"), 1.0),
-    (Path(__file__).with_name("cycle4.dat"), 0.0),
-    (Path(__file__).with_name("triangle_feasible.dat"), 0.0),
+    (Path(__file__).resolve().parents[1] / "instances" / "triangle.dat", 1.0),
+    (Path(__file__).resolve().parents[1] / "instances" / "cycle4.dat", 0.0),
+    (Path(__file__).resolve().parents[1] / "instances" / "triangle_feasible.dat", 0.0),
 ]
 
 for executable in executables:

@@ -34,7 +34,8 @@ def solve(instance, time_limit):
     model.Params.OutputFlag = 0
     model.Params.Threads = 1
     model.Params.MIPGap = 0
-    model.Params.TimeLimit = time_limit
+    if time_limit > 0:
+        model.Params.TimeLimit = time_limit
     x = model.addVars(n, lb=-GRB.INFINITY, name="x")
     model.addConstr(x[0] == 0)
     errors = []

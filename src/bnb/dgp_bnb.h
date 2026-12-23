@@ -1,5 +1,6 @@
 //The header file for all the functions used in my MinErr BnB solver
 #include "gurobi_c++.h"
+#include "bnb_types.h"
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -47,31 +48,6 @@ struct Edge{
 };
 
 
-enum class WeightMode {
-    INTEGER,
-    REAL_SCALED
-};
-
-struct SolverConfig {
-    WeightMode mode;
-    int scaling_power;   // used only if REAL_SCALED
-};
-
-struct IndexedEdge{
-    int id;
-    int u;
-    int v;
-    double weight;      // original
-    int weight_int;     // scaled version
-    int directed;
-};
-
-struct CycleID{
-    std::vector<int> edge_ids;
-    std::vector<int> coeff;   // +1 or -1
-};
-
-
 struct Adjacency {
     int neighbourId;
     double dist;
@@ -105,12 +81,6 @@ struct PairHash {
 struct WeightedCycle{
     std::vector<Edge> edges;
     double error;
-};
-
-struct WeightedCycleID{
-    int cycle_idx;
-    double error;
-    std::vector<int> edge_ids;
 };
 
 // 1 --------------- Graph + Preprocessing -----------------
@@ -154,21 +124,12 @@ std::vector<CycleID> convert_cycles_to_edge_ids(
 
 // 2 ---------------- Relaxation + Lower Bound system ---------------------
 
-//obtains the minimum error of a cycle using DP
-// should implement the version for real edge weights shortly, that is also super important so my solver can do both real & integer edge weights
-double DP_cycle_error(const std::vector<double>& cycle);
-
 //performs DP programming on a cycle to obtain the minimum error but some edge orientations are fixed, minimizes only over free edge signs
 double DP_cycle_error_with_fixed_signs(
     const CycleID& cycle,
     const std::vector<int>& fixed_signs,
     const std::vector<IndexedEdge>& edges
 );
-
-// performs greedy packing on edge disjoint cycles based on their error on a cycle basis
-double greedy_packing_cycle_err(
-    const std::vector<std::vector<std::vector<Edge>>>& cycle_basis,
-    const std::vector<std::vector<double>>& cycle_errors);
 
 //function to compute the LB at each node of the BnB
 double compute_cycle_packing_LB(
@@ -197,15 +158,6 @@ std::pair<double, std::vector<double>> optimized_projection_minErrDGP1_UB(
 
 );
 
-//a wrapper for our heuristic defined just above
-double compute_initial_UB(
-    const std::vector<Edge>& edges,
-    const std::set<int>& vertex_ids
-);
-
-
-
-
 // 4 ------------------ Exact embedding solver -------------
 //this is the part at the leaves of the tree, where we compute min || Bx - d \odot s ||
 
@@ -228,17 +180,17 @@ public:
     std::pair<double, std::vector<double>> solve(const std::vector<int>& fixed_signs);
 };
 
-//wrapper that does all the steps in computing the exact embedding that minimizes the error for a fixed sign, is what guarantees the correctness of the BnB
-double solve_exact_embedding(
-    const std::vector<int>& fixed_signs
-);
-
 // 5 ----------------------- Branch and Bound Engine -----------------------
 
 //selects the edge we will branch on, for now keep it simple, will improve it later on (edges in most cycles, edge in largest error cycle)
 
 int select_branching_edge(
     const std::vector<int>& fixed_signs
+);
+
+std::vector<std::vector<int>> get_edge_to_cycles(
+    std::vector<CycleID> cycles,
+    int num_edges
 );
 
 //the recursive function for our branch and bound
@@ -258,7 +210,6 @@ void branch_and_bound(
 //solver wrapper, will see what the exact signature for this function is in bit
 std::pair<double, std::vector<double>> solve_minerr_dgp1(
     const std::string& filename,
-    int weight_flag,
     int scale = 1,
     double time_limit = 0.0,
     double* lower_bound = nullptr,

@@ -524,83 +524,6 @@ std::vector<CycleID> convert_cycles_to_edge_ids(
 // 2 ---------------- Relaxation + Lower Bound system ---------------------
 
 
-double DP_cycle_error_with_fixed_signs(
-    const CycleID& cycle,
-    const std::vector<int>& fixed_signs,
-    const std::vector<IndexedEdge>& edges
-){
-    long long fixed_sum = 0;
-    std::vector<int> free_weights;
-
-    for(size_t k = 0; k < cycle.edge_ids.size(); ++k){
-        int e_id = cycle.edge_ids[k];
-        int sigma = cycle.coeff[k];
-        const auto& e = edges[e_id];
-
-        if(fixed_signs[e_id] != 0){
-            fixed_sum += sigma * fixed_signs[e_id] * e.weight_int;
-        } else {
-            free_weights.push_back((int)std::abs(e.weight_int));
-        }
-    }
-
-    int S = std::accumulate(free_weights.begin(),
-                            free_weights.end(), 0);
-
-    if (S == 0)
-        return std::abs(fixed_sum);
-    if (S > 5'000'000){
-        throw std::runtime_error("Cycle sum too large for DP");
-    }
-
-    const int WORD = 64;
-    int num_words = (S + WORD) / WORD;
-
-    std::vector<uint64_t> dp(num_words, 0);
-    dp[0] = 1ULL;   // sum 0 reachable
-
-    for(int w : free_weights)
-    {
-        int word_shift = w / WORD;
-        int bit_shift  = w % WORD;
-
-        std::vector<uint64_t> shifted(num_words, 0);
-
-        for(int i = num_words - 1; i >= 0; --i)
-        {
-            uint64_t val = dp[i];
-            if(!val) continue;
-
-            int target = i + word_shift;
-            if(target >= num_words) continue;
-
-            shifted[target] |= (val << bit_shift);
-
-            if(bit_shift && target + 1 < num_words)
-                shifted[target + 1] |= (val >> (WORD - bit_shift));
-        }
-
-        for(int i = 0; i < num_words; ++i)
-            dp[i] |= shifted[i];
-    }
-
-    double best_val = std::numeric_limits<double>::infinity();
-
-    for(int p = 0; p <= S; ++p)
-    {
-        if(dp[p / WORD] & (1ULL << (p % WORD)))
-        {
-            double val = std::abs(fixed_sum + 2*p - S);
-            if(val < best_val){
-                best_val = val;
-            }
-        }
-    }
-
-    return best_val;
-}
-
-
 // double DP_cycle_error_with_fixed_signs(
 //     const CycleID& cycle,
 //     const std::vector<int>& fixed_signs,
@@ -675,66 +598,6 @@ std::vector<double> get_cycle_basis_error(
 
 //this function takes a cycle basis and the associated error (weight) of that cycle, the point is to obtain the best possible error
 //by greedily selecting the cycle that are edge disjoint and have the greatest error
-
-double compute_cycle_packing_LB(
-    const std::vector<CycleID>& cycles,
-    const std::vector<int>& fixed_signs,
-    const std::vector<IndexedEdge>& edges,
-    int scale
-){
-
-    int n = static_cast<int>(cycles.size());
-    std::vector<WeightedCycleID> vec_weighted_cycle;
-    vec_weighted_cycle.resize(n);
-    for(int i=0; i<n; ++i){
-        double cycle_error = DP_cycle_error_with_fixed_signs(cycles[i], fixed_signs, edges) / scale;
-        bool rounded_weight = false;
-        for (int edge_id : cycles[i].edge_ids) {
-            if (std::abs(edges[edge_id].weight * scale - edges[edge_id].weight_int) > 1e-9) {
-                rounded_weight = true;
-                break;
-            }
-        }
-        if (rounded_weight) {
-            const double rounding_slack =
-                static_cast<double>(cycles[i].edge_ids.size()) / (2.0 * scale);
-            cycle_error = std::max(0.0, cycle_error - rounding_slack);
-        }
-        vec_weighted_cycle[i] = {i, cycle_error, cycles[i].edge_ids};
-    }
-
-    //sort in decreasing order by weight (to have the cycles contributing to the error the most at the beginning)
-    std::sort(vec_weighted_cycle.begin(), vec_weighted_cycle.end(),
-            [](const WeightedCycleID& a, const WeightedCycleID& b) {
-                return a.error > b.error;
-            });
-
-    std::vector<bool> used_edges(edges.size(), false);
-    double total_lb = 0.0;
-
-    for (const auto& cycle : vec_weighted_cycle) {
-
-        bool disjoint = true;
-
-        for (int e_id : cycle.edge_ids) {
-            if (used_edges[e_id]) {
-                disjoint = false;
-                break;
-            }
-        }
-
-        if (disjoint) {
-            total_lb += cycle.error;
-
-            for (int e_id : cycle.edge_ids) {
-                used_edges[e_id] = true;
-            }
-        }
-    }
-
-    return total_lb;
-}
-
 
 // 3 ------------------ Upper bound system -----------------------------
 
@@ -1296,18 +1159,6 @@ void branch_and_bound(
     if (lower_bound) *lower_bound = remaining_lb;
 }
 
-SolverConfig getSolverConfig(int weight_flag){
-    SolverConfig sc;
-    if(weight_flag == 1){
-        sc.mode = WeightMode::INTEGER;
-        sc.scaling_power = 0;
-    }else{
-        sc.mode = WeightMode::REAL_SCALED;
-        sc.scaling_power = 1; //only care about 2 decimals
-    }
-    return sc;
-}
-
 std::vector<std::vector<int>> get_edge_to_cycles(std::vector<CycleID> i_cycles, int num_edges){
     std::vector<std::vector<int>> edges_to_cycles(num_edges);
     for(int c=0; c < static_cast<int>(i_cycles.size()); ++c){
@@ -1320,7 +1171,6 @@ std::vector<std::vector<int>> get_edge_to_cycles(std::vector<CycleID> i_cycles, 
 
 std::pair<double, std::vector<double>> solve_minerr_dgp1(
     const std::string& filename,
-    int weight_flag,
     int scale,
     double time_limit,
     double* lower_bound,
@@ -1328,9 +1178,6 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
 ){
     double epsThreshold = 2.0;
 
-    SolverConfig solverconfig = getSolverConfig(weight_flag);
-
-    
     auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(filename); // we assume that the set of vertex ids corresponds to [|n|] = {1,...,n}
     
 

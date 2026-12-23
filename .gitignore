@@ -1,4 +1,5 @@
 /build/
+/instances/generated/
 /results/*
 !/results/README.md
 __pycache__/

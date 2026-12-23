@@ -10,8 +10,7 @@ int main(int argc, char* argv[]){
         double lower_bound = 0.0;
         long long nodes = 0;
         const auto result = solve_minerr_dgp1(
-            options.instance, options.weights == "int" ? 1 : 0, scale,
-            options.time_limit, &lower_bound, &nodes);
+            options.instance, scale, options.time_limit, &lower_bound, &nodes);
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
         const std::string status = options.time_limit > 0 && lower_bound + 1e-9 < result.first
             ? "timeout" : "complete";

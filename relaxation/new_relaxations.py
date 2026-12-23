@@ -1,3 +1,5 @@
+import argparse
+import json
 import re
 import gurobipy as gp
 from gurobipy import GRB
@@ -8,6 +10,7 @@ import subprocess
 import numpy as np
 from collections import defaultdict
 import pandas as pd
+from pathlib import Path
 
 
 def generate_dat_graph(filename, n=10, m=15, weight_min=1, weight_max=5):
@@ -411,9 +414,14 @@ def min_err_dgp1_gurobi(edges, n, time_limit=240, mip_gap=0.01):
         return None, None
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: python minErrDGP1.py <dgp_instance.dat>", file=sys.stderr)
-        sys.exit(1)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("instance", type=Path)
+    parser.add_argument(
+        "--executable-dir",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "build",
+    )
+    args = parser.parse_args()
 
     N = 15
     weights = [(1,5), (5,10), (10,50)]
@@ -426,9 +434,9 @@ if __name__ == "__main__":
             m = int(density * num*(num-1)/2)
             for weight_min, weight_max in weights:
                 for _ in range(N):
-                    generate_dat_graph(sys.argv[1], n=num, m=m, weight_min=weight_min, weight_max=weight_max)
+                    generate_dat_graph(args.instance, n=num, m=m, weight_min=weight_min, weight_max=weight_max)
 
-                    edges, n_parsed, vertex_names = parse_dgp_dat_file(sys.argv[1])
+                    edges, n_parsed, vertex_names = parse_dgp_dat_file(args.instance)
 
                     oriented_edges = get_oriented_edge_list(edges)
                     B = build_incidence_matrix(oriented_edges, num)
@@ -442,15 +450,19 @@ if __name__ == "__main__":
                     print("Defect-norm LB:", lb2)
 
                     lb3_proc = subprocess.run(
-                        ["relaxation\\minErrDGP1_cycles_LB.exe", sys.argv[1], "0"],
+                        [str(args.executable_dir / "minerr_cycles_lb"),
+                         "--instance", str(args.instance), "--weights", "int"],
                         check=True, text=True, capture_output=True)
-                    cycle_val, cycle_time = map(float, lb3_proc.stdout.split())
+                    cycle_result = json.loads(lb3_proc.stdout)
+                    cycle_val, cycle_time = cycle_result["value"], cycle_result["time"]
                     print("Greedy edge disjoint cycle:", cycle_val)
 
                     lb4_proc = subprocess.run(
-                        ["relaxation\\greedy_packing_cycle_LB.exe", sys.argv[1]],
+                        [str(args.executable_dir / "greedy_packing_cycle_lb"),
+                         "--instance", str(args.instance)],
                         check=True, text=True, capture_output=True)
-                    greedy_val, greedy_time = map(float, lb4_proc.stdout.split())
+                    greedy_result = json.loads(lb4_proc.stdout)
+                    greedy_val, greedy_time = greedy_result["value"], greedy_result["time"]
                     print("Greedy cycle packing:", greedy_val)
                     print(f"\n")
 
