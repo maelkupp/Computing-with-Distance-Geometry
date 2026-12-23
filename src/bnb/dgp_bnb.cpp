@@ -863,11 +863,17 @@ ExactEmbeddingSolver::ExactEmbeddingSolver(
 }
 
 std::pair<double, std::vector<double>> ExactEmbeddingSolver::solve(
-    const std::vector<int>& fixed_signs
+    const std::vector<int>& fixed_signs,
+    double time_limit,
+    bool* interrupted
 )
 {
     try
     {
+        if (interrupted) *interrupted = false;
+        if (time_limit > 0.0) {
+            model->set(GRB_DoubleParam_TimeLimit, time_limit);
+        }
         const int m = edges.size();
 
         // ---------------- Update RHS ----------------
@@ -892,7 +898,14 @@ std::pair<double, std::vector<double>> ExactEmbeddingSolver::solve(
 
         int status = model->get(GRB_IntAttr_Status);
 
-        if (status == GRB_OPTIMAL)
+        if (status == GRB_TIME_LIMIT) {
+            if (interrupted) *interrupted = true;
+            if (model->get(GRB_IntAttr_SolCount) == 0) {
+                return {std::numeric_limits<double>::infinity(), {}};
+            }
+        }
+
+        if (status == GRB_OPTIMAL || status == GRB_TIME_LIMIT)
         {
             double obj = model->get(GRB_DoubleAttr_ObjVal);
 
@@ -1095,6 +1108,10 @@ void visit_bnb_node(
     ++context.nodes;
     double LB = compute_cycle_packing_LB(i_cycles, fixed_signs, i_edges, scale);
     context.open_nodes[token] = LB;
+    if (context.time_limited && std::chrono::steady_clock::now() >= context.deadline) {
+        context.timed_out = true;
+        return;
+    }
     if (bestUB <= 1e-9 || LB >= bestUB) {
         context.open_nodes.erase(token);
         return;
@@ -1102,11 +1119,25 @@ void visit_bnb_node(
     int eid = select_branching_edge(fixed_signs);
 
     if(eid == -1){
-        auto solver_pair = exact_solver.solve(fixed_signs);
-        if(solver_pair.first < bestUB){
+        double remaining = 0.0;
+        if (context.time_limited) {
+            remaining = std::chrono::duration<double>(
+                context.deadline - std::chrono::steady_clock::now()).count();
+            if (remaining <= 0.0) {
+                context.timed_out = true;
+                return;
+            }
+        }
+        bool interrupted = false;
+        auto solver_pair = exact_solver.solve(fixed_signs, remaining, &interrupted);
+        if(std::isfinite(solver_pair.first) && solver_pair.first < bestUB){
             bestUB = solver_pair.first;
             bestEmbedding = solver_pair.second;
             if (bestUB <= 1e-9) bestUB = 0.0;
+        }
+        if (interrupted) {
+            context.timed_out = true;
+            return;
         }
         context.open_nodes.erase(token);
         return;
@@ -1139,7 +1170,8 @@ void branch_and_bound(
     int scale,
     double time_limit,
     double* lower_bound,
-    long long* nodes
+    long long* nodes,
+    double initial_lower_bound
 ){
     BnBContext context;
     context.time_limited = time_limit > 0;
@@ -1147,8 +1179,7 @@ void branch_and_bound(
         std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>(time_limit));
     const std::uint64_t root = context.next_token++;
-    const double initial_lb = compute_cycle_packing_LB(i_cycles, fixed_signs, i_edges, scale);
-    context.open_nodes.emplace(root, initial_lb);
+    context.open_nodes.emplace(root, initial_lower_bound);
     visit_bnb_node(exact_solver, i_cycles, i_edges, fixed_signs, bestUB,
                    bestEmbedding, scale, context, root);
     if (nodes) *nodes = context.nodes;
@@ -1176,6 +1207,7 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
     double* lower_bound,
     long long* nodes
 ){
+    const auto solve_start = std::chrono::steady_clock::now();
     double epsThreshold = 2.0;
 
     auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(filename); // we assume that the set of vertex ids corresponds to [|n|] = {1,...,n}
@@ -1220,11 +1252,26 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
 
 
     ExactEmbeddingSolver solver(i_edges, vertex_ids.size());
-    std::vector<double> bestEmbedding(vertex_ids.size(), 0.0);
+    std::vector<double> bestEmbedding = t_best;
+    if (time_limit > 0.0) {
+        const double elapsed = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - solve_start).count();
+        const double remaining = time_limit - elapsed;
+        if (remaining <= 0.0) {
+            if (lower_bound) *lower_bound = std::min(bestUB, initialLB);
+            if (nodes) *nodes = 0;
+            return {bestUB, bestEmbedding};
+        }
+        double proven_lower_bound = initialLB;
+        branch_and_bound(solver, i_cycles, i_edges, fixed_signs, bestUB, bestEmbedding,
+                         scale, remaining, &proven_lower_bound, nodes, initialLB);
+        if (lower_bound) *lower_bound = proven_lower_bound;
+    } else {
     double proven_lower_bound = bestUB;
     branch_and_bound(solver, i_cycles, i_edges, fixed_signs, bestUB, bestEmbedding,
-                     scale, time_limit, &proven_lower_bound, nodes);
+                     scale, 0.0, &proven_lower_bound, nodes, initialLB);
     if (lower_bound) *lower_bound = proven_lower_bound;
+    }
 
     return {bestUB, bestEmbedding};
 }

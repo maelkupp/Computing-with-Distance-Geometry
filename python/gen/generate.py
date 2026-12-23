@@ -61,6 +61,7 @@ def generate(family, n, density, minimum, maximum, seed):
 def generate_reduction(output, problem, n, density, seed, feasible, relation):
     from reductions import blp2dgp_opt
 
+    output.parent.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
     n = max(n, 2)
     constraints = []

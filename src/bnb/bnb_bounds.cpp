@@ -1,4 +1,4 @@
-#include "bnb_types.h"
+#include "bnb_bounds.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

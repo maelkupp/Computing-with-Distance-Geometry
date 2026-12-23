@@ -1,5 +1,6 @@
 //The header file for all the functions used in my MinErr BnB solver
 #include "gurobi_c++.h"
+#include "bnb_bounds.h"
 #include "bnb_types.h"
 #include <tuple>
 #include <unordered_map>
@@ -177,7 +178,11 @@ private:
 
 public:
     ExactEmbeddingSolver(const std::vector<IndexedEdge>& edges_, int n_vertices);
-    std::pair<double, std::vector<double>> solve(const std::vector<int>& fixed_signs);
+    std::pair<double, std::vector<double>> solve(
+        const std::vector<int>& fixed_signs,
+        double time_limit = 0.0,
+        bool* interrupted = nullptr
+    );
 };
 
 // 5 ----------------------- Branch and Bound Engine -----------------------
@@ -204,7 +209,8 @@ void branch_and_bound(
     int scale,
     double time_limit = 0.0,
     double* lower_bound = nullptr,
-    long long* nodes = nullptr
+    long long* nodes = nullptr,
+    double initial_lower_bound = 0.0
 );
 
 //solver wrapper, will see what the exact signature for this function is in bit

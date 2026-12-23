@@ -1,6 +1,6 @@
-#include "bnb_types.h"
-#include <cassert>
+#include "bnb_bounds.h"
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 static std::vector<IndexedEdge> make_edges(const std::vector<double>& weights, int scale) {
@@ -17,13 +17,19 @@ int main() {
     const std::vector<int> signs(3, 0);
 
     const auto integer_edges = make_edges({1.0, 1.0, 3.0}, 1);
-    assert(std::abs(compute_cycle_packing_LB(
-        {triangle}, signs, integer_edges, 1) - 1.0) < 1e-9);
+    if (std::abs(compute_cycle_packing_LB(
+            {triangle}, signs, integer_edges, 1) - 1.0) >= 1e-9) {
+        throw std::runtime_error("integer cycle bound changed");
+    }
 
     const auto half_integer_edges = make_edges({0.5, 0.5, 1.5}, 2);
-    assert(std::abs(compute_cycle_packing_LB(
-        {triangle}, signs, half_integer_edges, 2) - 0.5) < 1e-9);
+    if (std::abs(compute_cycle_packing_LB(
+            {triangle}, signs, half_integer_edges, 2) - 0.5) >= 1e-9) {
+        throw std::runtime_error("half-integer cycle bound changed");
+    }
 
     const auto rounded_edges = make_edges({1.2, 1.2, 3.2}, 1);
-    assert(compute_cycle_packing_LB({triangle}, signs, rounded_edges, 1) == 0.0);
+    if (compute_cycle_packing_LB({triangle}, signs, rounded_edges, 1) != 0.0) {
+        throw std::runtime_error("rounded cycle bound must be clamped at zero");
+    }
 }
