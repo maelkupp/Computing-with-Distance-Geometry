@@ -42,6 +42,9 @@ the previous nondeterministic seeding behavior. Each invocation prints one
 JSON result line with `value`, `time`, `nodes`, and `status`; BnB also reports
 `lower_bound` (especially useful on timeout). `--output` appends the same JSON
 line to the selected file.
+For `dgp_bnb`, `--time-limit` is the branch-and-bound search budget (including
+Gurobi leaf solves); parsing, graph preprocessing, initial bounds, and the
+initial heuristic are completed before that budget starts.
 
 | CMake target | Description |
 | --- | --- |

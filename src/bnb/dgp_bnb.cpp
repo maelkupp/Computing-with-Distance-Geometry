@@ -1207,7 +1207,6 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
     double* lower_bound,
     long long* nodes
 ){
-    const auto solve_start = std::chrono::steady_clock::now();
     double epsThreshold = 2.0;
 
     auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(filename); // we assume that the set of vertex ids corresponds to [|n|] = {1,...,n}
@@ -1251,11 +1250,12 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
 
 
 
+    const auto bnb_start = std::chrono::steady_clock::now();
     ExactEmbeddingSolver solver(i_edges, vertex_ids.size());
     std::vector<double> bestEmbedding = t_best;
     if (time_limit > 0.0) {
         const double elapsed = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - solve_start).count();
+            std::chrono::steady_clock::now() - bnb_start).count();
         const double remaining = time_limit - elapsed;
         if (remaining <= 0.0) {
             if (lower_bound) *lower_bound = std::min(bestUB, initialLB);
