@@ -1,12 +1,12 @@
-#include "geometry.h"
+#include "cli.h"
 #include "dgp.h"
 #include <iostream>
 #include <vector>
 #include <array>
+#include <algorithm>
 #include <random>
 #include <tuple>
 #include <cmath>
-#include <format>
 #include <string>
 #include <limits>
 #include <iomanip>
@@ -16,7 +16,7 @@
 std::vector<std::string> generate_vertex_names(int n){
     std::vector<std::string> names;
     for(int i=0; i<n; ++i){
-        names.push_back(std::format("x_{}", i)); //ignore
+        names.push_back("x_" + std::to_string(i));
     }
     return names;
 }
@@ -24,28 +24,18 @@ std::vector<std::string> generate_vertex_names(int n){
 
 
 int main(int argc, char* argv[]){
-    // n: number of points, so number of vertices in the graph
-    // p: density of the graph, between 0 and 1 (does not make that much sense for high values of p)
-    // A: [0,A]x[0,A] the points will be generated in this square
-
-    if (argc != 4){
-        std::cerr << "Usage: " << argv[0] << " <number of vertices> <density of edges> <height/width of square>" << std::endl;
-        //return error code 1
+    try {
+    const auto options = parse_cli(argc, argv);
+    const auto start = std::chrono::steady_clock::now();
+    auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(options.instance);
+    const double extent = 2.0 * std::max(1.0, edges.empty() ? 1.0 : edges.front().weight);
+    auto points = generate_points(static_cast<int>(vertex_ids.size()), extent);
+    const double value = rotation_projection_relax(edges, points);
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+    emit_result(value, elapsed.count(), 0, "complete", options.output);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
-    int n = std::stoi(argv[1]);
-    double p = std::stod(argv[2]);
-    double A = std::stod(argv[3]);
-
-    auto [edges, points] = generate_2d_dgp_instance(n, p, A);
-    write_edges_to_dat_file(edges);
-
-
-    double tot_err = simple_projection_relax(edges, points);
-    double rot_err = rotation_projection_relax(edges, points);
-    std::cerr << "tot_err: " << tot_err << std::endl;
-    std::cerr << "rot_err: " << rot_err << std::endl;
-    std::cout << std::fixed << std::setprecision(10)
-    <<rot_err << "," << tot_err;
     return 0;
 }

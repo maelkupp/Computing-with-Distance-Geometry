@@ -1,21 +1,16 @@
-#include "geometry.h"
+#include "cli.h"
 #include "dgp.h"
-#include <chrono>
 
 
 int main(int argc, char* argv[]){
-    if(argc != 2){
-        std::cerr << "Usage of script: " << argv[0] << " <dgp_file_name>\n";
-        return 1;
-    }
+    try {
+    const auto options = parse_cli(argc, argv);
+    const auto start = std::chrono::steady_clock::now();
 
-    auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(argv[1]);
+    auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(options.instance);
 
-    auto start = std::chrono::high_resolution_clock::now();
     std::unordered_map<int, std::vector<Adjacency>> adj_list = create_adjacency_list_from_edges(edges, vertex_ids.size());
     std::vector<std::vector<Edge>> spanning_tree_edges = get_spanning_forest(adj_list);
-    std::cerr << "number of connected components " << std::size(spanning_tree_edges) << "\n";
-    std::cerr << "number of edges in first spanning tree " << std::size(spanning_tree_edges[0]) << "\n";
     auto cycle_basis = get_cycle_basis(spanning_tree_edges, adj_list);
 
 
@@ -34,8 +29,10 @@ int main(int argc, char* argv[]){
 
     double greedy_packing_LB = greedy_packing_cycle_err(cycle_basis, cycle_errors);
 
-    auto end = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<double> elapsed = end - start;
-    std::cerr << "got error " << greedy_packing_LB << "\n";
-    std::cout << greedy_packing_LB << " " << elapsed.count() << std::endl;
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+    emit_result(greedy_packing_LB, elapsed.count(), 0, "complete", options.output);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

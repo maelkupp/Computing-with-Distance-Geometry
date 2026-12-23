@@ -659,7 +659,7 @@ double verbose_compute_1Dembedding_error(std::vector<Edge> edges, std::unordered
     double total_error {0.0};
     for(const auto& edge: edges){
         double error = std::abs(std::abs(embedding[edge.u] - embedding[edge.v]) - edge.weight);
-        if(error > 0){
+        if(error > 1e-9){
             //the embedding of this edge is causing an error
             std::cerr << "Edge " << vertex_id_to_name[edge.u] << " - " << vertex_id_to_name[edge.v] << " with weight " << edge.weight << " embedded at " << embedding[edge.u] << " " << embedding[edge.v] << "\n";
             std::cerr << "Adding error " << error << " to previous total error " << total_error << " to make total error " << total_error + error << "\n";
@@ -825,6 +825,8 @@ double coefficient_descent_on_line(const std::vector<Edge>& edges,
     };
 
     double prev_E = global_error(t);
+    double best_E = prev_E;
+    std::vector<double> best_t = t;
     std::cerr << "Initial 1D error: " << prev_E << "\n";
 
     const double lambda = 0.5;
@@ -872,6 +874,10 @@ double coefficient_descent_on_line(const std::vector<Edge>& edges,
         t.swap(t_new); // same as t = t_new but faster
 
         double curr_E = global_error(t);
+        if (curr_E < best_E) {
+            best_E = curr_E;
+            best_t = t;
+        }
         double rel_impr = std::abs(prev_E - curr_E) / std::max(1.0, prev_E);
 
         if (rel_impr < rel_tol) {
@@ -885,7 +891,8 @@ double coefficient_descent_on_line(const std::vector<Edge>& edges,
         std::cerr << "After sweep: " << curr_E << "\n";
     }
 
-    double Efinal = global_error(t);
+    t = best_t;
+    double Efinal = best_E;
     std::cerr << "Optimized error: " << Efinal << "\n";
     return Efinal;
 }

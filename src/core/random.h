@@ -2,6 +2,7 @@
 #define RANDOM_MT_H
 
 #include <chrono>
+#include <cstdint>
 #include <random>
 
 // This header-only Random namespace implements a self-seeding Mersenne Twister.
@@ -28,6 +29,11 @@ namespace Random
 	// Here's our global std::mt19937 object.
 	// The inline keyword means we only have one global instance for our whole program.
 	inline std::mt19937 mt{ generate() }; // generates a seeded std::mt19937 and copies it into our global object
+
+	inline void seed(std::uint32_t value)
+	{
+		mt.seed(value);
+	}
 
 	// Generate a random int between [min, max] (inclusive)
         // * also handles cases where the two arguments have different types but can be converted to int

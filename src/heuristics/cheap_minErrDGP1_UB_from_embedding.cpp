@@ -1,35 +1,23 @@
+#include "cli.h"
 #include "dgp.h"
-#include "geometry.h"
+#include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <vector>
 
-
-
-
 int main(int argc, char* argv[]){
-    // n: number of points, so number of vertices in the graph
-    // p: density of the graph, between 0 and 1 (does not make that much sense for high values of p)
-    // A: [0,A]x[0,A] the points will be generated in this square
-
-    if (argc != 4){
-        std::cerr << "Usage: " << argv[0] << " <number of vertices> <density of edges> <height/width of square>" << std::endl;
-        //return error code 1
+    try {
+        const auto options = parse_cli(argc, argv);
+        const auto start = std::chrono::steady_clock::now();
+        auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(options.instance);
+        const double extent = 2.0 * std::max(1.0, edges.empty() ? 1.0 : edges.front().weight);
+        const auto points = generate_points(static_cast<int>(vertex_ids.size()), extent);
+        const double value = optimized_projection_minErrDGP1_UB(edges, points);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+        emit_result(value, elapsed.count(), 0, "complete", options.output);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
-    int n = std::stoi(argv[1]);
-    double p = std::stod(argv[2]);
-    double A = std::stod(argv[3]);
-
-    auto [edges, points] = generate_2d_dgp_instance(n, p, A);
-    write_edges_to_dat_file(edges);
-
-    double UB_error = cheap_rotation_minErrDGP1_UB(edges, points);
-    std::cerr << "Got cheap UB: " << UB_error << "\n";
-    //std::cout << UB_error;
-
-    double UB_optimized_error = optimized_projection_minErrDGP1_UB(edges, points);
-    std::cerr << "Optimized error " << UB_optimized_error << "\n";
-    std::cout << UB_optimized_error;
-
     return 0;
 }

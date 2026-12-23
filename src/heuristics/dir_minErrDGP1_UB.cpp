@@ -1,4 +1,6 @@
+#include "cli.h"
 #include "dgp.h"
+#include <chrono>
 #include <iostream>
 #include <vector>
 #include <unordered_map>
@@ -330,28 +332,23 @@ std::unordered_map<int, double> compute_min_Err_dir_DGP1_UB(
 
 
 int main(int argc, char* argv[]){
-    if(argc != 2){
-        std::cout << "Usage: " << argv[0] << "dgp_instance_file.dat \n";
-        std::cout << "The point of this script is to calculate an efficient upper bound on directed DGP instances, this is useful when thinking about the reduction BLP -> DGP which can use directed edges \n";
-        return 1;
-    }
-    auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(argv[1]);
+    try {
+    const auto options = parse_cli(argc, argv);
+    const auto start = std::chrono::steady_clock::now();
+    auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(options.instance);
     auto adj_list = create_adjacency_list_from_edges(edges, vertex_ids.size());
 
 
     auto components = get_connected_components(adj_list, vertex_ids);
     std::vector<std::vector<int>> orderings = create_vertex_orderings_for_directed_dgps(adj_list, components, vertex_ids.size());
 
-    std::vector<int> ordering = orderings[0];
-    for(auto& id: ordering){
-        std::cout << id << ": " << vertex_id_to_name[id] << " ";
-    }
     double min_error {0.0};
-    std::unordered_map<int, double> best_embedding = compute_min_Err_dir_DGP1_UB(orderings, adj_list, min_error, vertex_id_to_name);
+    compute_min_Err_dir_DGP1_UB(orderings, adj_list, min_error, vertex_id_to_name);
 
-    std::cerr << "Have found an optimal embedding with error: " << min_error << "\n";
-    std::cout << min_error;
-    display_1Dembedding(best_embedding, vertex_id_to_name);
-
-    verbose_compute_1Dembedding_error(edges, best_embedding, vertex_id_to_name);
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+    emit_result(min_error, elapsed.count(), 0, "complete", options.output);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

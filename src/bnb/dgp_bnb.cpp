@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <iomanip>
 #include <ctime>
+#include <chrono>
+#include <cstdint>
+#include <unordered_map>
 #include <algorithm>
 #include <numeric>
 
@@ -684,7 +687,20 @@ double compute_cycle_packing_LB(
     std::vector<WeightedCycleID> vec_weighted_cycle;
     vec_weighted_cycle.resize(n);
     for(int i=0; i<n; ++i){
-        vec_weighted_cycle[i] = {i, DP_cycle_error_with_fixed_signs(cycles[i], fixed_signs, edges)/scale, cycles[i].edge_ids};
+        double cycle_error = DP_cycle_error_with_fixed_signs(cycles[i], fixed_signs, edges) / scale;
+        bool rounded_weight = false;
+        for (int edge_id : cycles[i].edge_ids) {
+            if (std::abs(edges[edge_id].weight * scale - edges[edge_id].weight_int) > 1e-9) {
+                rounded_weight = true;
+                break;
+            }
+        }
+        if (rounded_weight) {
+            const double rounding_slack =
+                static_cast<double>(cycles[i].edge_ids.size()) / (2.0 * scale);
+            cycle_error = std::max(0.0, cycle_error - rounding_slack);
+        }
+        vec_weighted_cycle[i] = {i, cycle_error, cycles[i].edge_ids};
     }
 
     //sort in decreasing order by weight (to have the cycles contributing to the error the most at the beginning)
@@ -753,6 +769,8 @@ double coefficient_descent_on_line(const std::vector<Edge>& edges,
     };
 
     double prev_E = global_error(t);
+    double best_E = prev_E;
+    std::vector<double> best_t = t;
 
     //best constants I have found with some testing, the testing what not very rigorous, can be improved upon
     const double lambda = 0.5;
@@ -808,6 +826,10 @@ double coefficient_descent_on_line(const std::vector<Edge>& edges,
         t.swap(t_new); // same as t = t_new but faster
 
         double curr_E = global_error(t);
+        if (curr_E < best_E) {
+            best_E = curr_E;
+            best_t = t;
+        }
         double rel_impr = std::abs(prev_E - curr_E) / std::max(1.0, prev_E);
 
         if (rel_impr < rel_tol) {
@@ -819,8 +841,8 @@ double coefficient_descent_on_line(const std::vector<Edge>& edges,
 
     }
 
-    double Efinal = global_error(t);
-    return Efinal;
+    t = best_t;
+    return best_E;
 }
 
 
@@ -1181,6 +1203,69 @@ std::pair<bool, std::vector<double>> obtain_feasibility_from_ordering(
 
 }
 
+namespace {
+struct BnBContext {
+    bool time_limited = false;
+    bool timed_out = false;
+    std::chrono::steady_clock::time_point deadline;
+    std::uint64_t next_token = 1;
+    long long nodes = 0;
+    std::unordered_map<std::uint64_t, double> open_nodes;
+};
+
+void visit_bnb_node(
+    ExactEmbeddingSolver& exact_solver,
+    const std::vector<CycleID>& i_cycles,
+    const std::vector<IndexedEdge>& i_edges,
+    std::vector<int>& fixed_signs,
+    double& bestUB,
+    std::vector<double>& bestEmbedding,
+    int scale,
+    BnBContext& context,
+    std::uint64_t token
+) {
+    if (context.time_limited && std::chrono::steady_clock::now() >= context.deadline) {
+        context.timed_out = true;
+        return;
+    }
+
+    ++context.nodes;
+    double LB = compute_cycle_packing_LB(i_cycles, fixed_signs, i_edges, scale);
+    context.open_nodes[token] = LB;
+    if (bestUB <= 1e-9 || LB >= bestUB) {
+        context.open_nodes.erase(token);
+        return;
+    }
+    int eid = select_branching_edge(fixed_signs);
+
+    if(eid == -1){
+        auto solver_pair = exact_solver.solve(fixed_signs);
+        if(solver_pair.first < bestUB){
+            bestUB = solver_pair.first;
+            bestEmbedding = solver_pair.second;
+            if (bestUB <= 1e-9) bestUB = 0.0;
+        }
+        context.open_nodes.erase(token);
+        return;
+    }
+
+    const std::uint64_t left = context.next_token++;
+    const std::uint64_t right = context.next_token++;
+    context.open_nodes.emplace(left, LB);
+    context.open_nodes.emplace(right, LB);
+    context.open_nodes.erase(token);
+    fixed_signs[eid] = 1;
+    visit_bnb_node(exact_solver, i_cycles, i_edges, fixed_signs, bestUB,
+                   bestEmbedding, scale, context, left);
+    fixed_signs[eid] = -1;
+    if (!context.timed_out) {
+        visit_bnb_node(exact_solver, i_cycles, i_edges, fixed_signs, bestUB,
+                       bestEmbedding, scale, context, right);
+    }
+    fixed_signs[eid] = 0;
+}
+}
+
 void branch_and_bound(
     ExactEmbeddingSolver& exact_solver,
     const std::vector<CycleID>& i_cycles,
@@ -1188,46 +1273,27 @@ void branch_and_bound(
     std::vector<int>& fixed_signs,
     double& bestUB,
     std::vector<double>& bestEmbedding,
-    int scale
+    int scale,
+    double time_limit,
+    double* lower_bound,
+    long long* nodes
 ){
-
-    if(bestUB == 0.0){
-        return;
+    BnBContext context;
+    context.time_limited = time_limit > 0;
+    context.deadline = std::chrono::steady_clock::now() +
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(time_limit));
+    const std::uint64_t root = context.next_token++;
+    const double initial_lb = compute_cycle_packing_LB(i_cycles, fixed_signs, i_edges, scale);
+    context.open_nodes.emplace(root, initial_lb);
+    visit_bnb_node(exact_solver, i_cycles, i_edges, fixed_signs, bestUB,
+                   bestEmbedding, scale, context, root);
+    if (nodes) *nodes = context.nodes;
+    double remaining_lb = bestUB;
+    for (const auto& [id, open_lb] : context.open_nodes) {
+        remaining_lb = std::min(remaining_lb, open_lb);
     }
-
-    double LB = compute_cycle_packing_LB(i_cycles, fixed_signs, i_edges, scale);
-    if(LB >= bestUB){
-        //std::cerr << "pruned LB >= UB, " << LB << " " << bestUB << "\n";
-        return;
-    }
-    int eid = select_branching_edge(fixed_signs);
-
-
-
-    if(eid == -1){
-    //have no more nodes to select, we have decided on all of them
-    auto solver_pair = exact_solver.solve(fixed_signs);
-
-    if(solver_pair.first < bestUB){
-        bestUB = solver_pair.first;
-        bestEmbedding = solver_pair.second;
-        if(solver_pair.first == 0.0){
-            std::cerr << "found embedding with error 0 with signed s \n";
-            return;
-        }
-    }
-    return;
-}
-
-
-    //branch 1
-    fixed_signs[eid] = 1;
-    branch_and_bound(exact_solver, i_cycles, i_edges, fixed_signs, bestUB, bestEmbedding, scale);
-    //branch2
-    fixed_signs[eid] = -1;
-    branch_and_bound(exact_solver, i_cycles, i_edges, fixed_signs, bestUB, bestEmbedding, scale);
-
-    fixed_signs[eid] = 0;
+    if (lower_bound) *lower_bound = remaining_lb;
 }
 
 SolverConfig getSolverConfig(int weight_flag){
@@ -1254,7 +1320,11 @@ std::vector<std::vector<int>> get_edge_to_cycles(std::vector<CycleID> i_cycles, 
 
 std::pair<double, std::vector<double>> solve_minerr_dgp1(
     const std::string& filename,
-    int weight_flag
+    int weight_flag,
+    int scale,
+    double time_limit,
+    double* lower_bound,
+    long long* nodes
 ){
     double epsThreshold = 2.0;
 
@@ -1268,7 +1338,6 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
     std::vector<std::vector<Edge>> spanning_tree_edges = get_spanning_forest(adj_list);
     std::vector<std::vector<std::vector<Edge>>> cycle_basis = get_cycle_basis(spanning_tree_edges, adj_list);
 
-    int scale = static_cast<int>(std::pow(10, solverconfig.scaling_power));
     std::vector<IndexedEdge> i_edges = build_indexed_edges(edges, scale); //i_edges[id] has .id = id
     std::vector<CycleID> i_cycles =  convert_cycles_to_edge_ids(cycle_basis, i_edges);
 
@@ -1294,6 +1363,8 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
         std::pair<bool, std::vector<double>> p_order = obtain_feasibility_from_ordering(adj_list, t_best);
         if(p_order.first){
             //if the instance is feasible we simply return 0 as that will be the minimum error
+            if (lower_bound) *lower_bound = 0.0;
+            if (nodes) *nodes = 0;
             return {0, p_order.second};
         }
 
@@ -1303,7 +1374,10 @@ std::pair<double, std::vector<double>> solve_minerr_dgp1(
 
     ExactEmbeddingSolver solver(i_edges, vertex_ids.size());
     std::vector<double> bestEmbedding(vertex_ids.size(), 0.0);
-    branch_and_bound(solver, i_cycles, i_edges, fixed_signs, bestUB, bestEmbedding, scale);
+    double proven_lower_bound = bestUB;
+    branch_and_bound(solver, i_cycles, i_edges, fixed_signs, bestUB, bestEmbedding,
+                     scale, time_limit, &proven_lower_bound, nodes);
+    if (lower_bound) *lower_bound = proven_lower_bound;
 
     return {bestUB, bestEmbedding};
 }

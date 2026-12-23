@@ -1,0 +1,14 @@
+{
+  "name": "smoke.csv",
+  "instance_family": "feasible",
+  "sizes": [8],
+  "densities": [0.25],
+  "weight_range": [1, 10],
+  "seeds": [1, 2],
+  "solvers": {
+    "cheap_ub": ["{executable_dir}/cheap_minerr_ub"]
+  },
+  "weights": "int",
+  "scale": 1,
+  "time_limit": 60
+}

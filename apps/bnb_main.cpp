@@ -1,25 +1,23 @@
+#include "cli.h"
 #include "dgp_bnb.h"
-#include <chrono>
 
 int main(int argc, char* argv[]){
-    if(argc != 3){
-        std::cerr << "Usage " << argv[0] << "<dat_file.dat> <real/int weights (0 for real 1 for int)>";
+    try {
+        const auto options = parse_cli(argc, argv);
+        const int scale = options.scale_supplied ? options.scale :
+            (options.weights == "real" ? 10 : 1);
+        const auto start = std::chrono::steady_clock::now();
+        double lower_bound = 0.0;
+        long long nodes = 0;
+        const auto result = solve_minerr_dgp1(
+            options.instance, options.weights == "int" ? 1 : 0, scale,
+            options.time_limit, &lower_bound, &nodes);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+        const std::string status = options.time_limit > 0 && lower_bound + 1e-9 < result.first
+            ? "timeout" : "complete";
+        emit_result(result.first, elapsed.count(), nodes, status, options.output, lower_bound);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
-
-    if (std::stoi(argv[2]) != 0 && std::stoi(argv[2]) != 1) {
-        std::cerr << "Usage: " << argv[0] 
-                << " <dat_file.dat> <real/int weights (0 for real, 1 for int)>\n";
-        return 1;
-    }
-
-    auto t0 = std::chrono::high_resolution_clock::now();
-
-    auto p_solver = solve_minerr_dgp1(argv[1], std::stoi(argv[2]));
-
-    //p_solver = {minErr, bestEmbedding}
-    
-    auto t1 = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<double> t = t1-t0;
-    std::cout << p_solver.first << " " << t.count();
 }

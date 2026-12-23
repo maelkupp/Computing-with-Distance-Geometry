@@ -173,7 +173,7 @@ double greedy_packing_cycle_err(
 //function to compute the LB at each node of the BnB
 double compute_cycle_packing_LB(
     const std::vector<CycleID>& cycles,
-    const std::vector<double>& cycle_errors,
+    const std::vector<int>& fixed_signs,
     const std::vector<IndexedEdge>& edges,
     int scale
 );
@@ -246,12 +246,21 @@ void branch_and_bound(
     ExactEmbeddingSolver& exact_solver,
     const std::vector<CycleID>& i_cycles,
     const std::vector<IndexedEdge>& i_edges,
-    const std::vector<std::vector<int>>& edge_to_cycles,
     std::vector<int>& fixed_signs,
     double& bestUB,
     std::vector<double>& bestEmbedding,
-    int scale
+    int scale,
+    double time_limit = 0.0,
+    double* lower_bound = nullptr,
+    long long* nodes = nullptr
 );
 
 //solver wrapper, will see what the exact signature for this function is in bit
-std::pair<double, std::vector<double>> solve_minerr_dgp1(const std::string& filename, int weight_flag);
+std::pair<double, std::vector<double>> solve_minerr_dgp1(
+    const std::string& filename,
+    int weight_flag,
+    int scale = 1,
+    double time_limit = 0.0,
+    double* lower_bound = nullptr,
+    long long* nodes = nullptr
+);

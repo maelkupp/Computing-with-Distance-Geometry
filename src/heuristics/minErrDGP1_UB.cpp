@@ -1,4 +1,6 @@
+#include "cli.h"
 #include "dgp.h"
+#include <chrono>
 #include <vector>
 #include <queue>
 #include <algorithm>
@@ -81,8 +83,16 @@ void backtrack_place(
     std::unordered_map<int,int>& pos,
     std::unordered_map<int, std::string> vertex_id_to_name){
     
-    int v = ordering[index];
+    if(index == static_cast<int>(ordering.size())){
+        if(partial_error < state.best_error){
+            state.best_error = partial_error;
+            state.best_embedding = current_embedding;
+        }
+        return;
+    }
+
     if(index == 0){
+        const int v = ordering[index];
         current_embedding[v] = 0.0;
         backtrack_place(ordering, 1, current_embedding, 0.0, state, adj_list, pos, vertex_id_to_name);
         current_embedding.erase(v);
@@ -90,34 +100,22 @@ void backtrack_place(
     }
 
     if(index == 1){
+        const int v = ordering[index];
         for(const auto& adj: adj_list[v]){
-            //going through all the neighbours of the 2nd vertex in the ordering, we want to find the first vertex we placed
             if(adj.neighbourId == ordering[0]){
-                //have found the 1st vertex of the ordering
-                current_embedding[v] = adj.dist; // 0.0 + adj.dist = adj.dist we place the 2nd vertex to the right of the 1st vertex makes the algo go faster no branching on first edge
+                current_embedding[v] = adj.dist;
+                backtrack_place(ordering, 2, current_embedding, 0.0, state, adj_list, pos, vertex_id_to_name);
+                current_embedding.erase(v);
+                return;
             }
-            backtrack_place(ordering, 2, current_embedding, 0.0, state, adj_list, pos, vertex_id_to_name);
-            current_embedding.erase(v);
-            return;
         }
+        return;
     }
 
     if(partial_error > state.best_error){
         return; // we prune this branch as it cannot be the best one
     }
-
-    if(index == static_cast<int>(ordering.size())){
-        //we have placed all the vertices so we compare the partial error with the best error so far
-        std::cout << "have reached final level \n";
-        if(partial_error < state.best_error){
-            std::cout << "improving the minimum error from " << state.best_error << " to " << partial_error << "\n";
-            std::cout << "This new best embedding is: \n";
-            display_1Dembedding(current_embedding, vertex_id_to_name);
-            state.best_error = partial_error;
-            state.best_embedding = current_embedding;
-        }
-        return;
-    }
+    const int v = ordering[index];
 
     //----- the general case now that it is not the first two vertices that we are placing
     double delta_error {0.0};
@@ -175,30 +173,24 @@ std::unordered_map<int, double> compute_min_Err_DGP1_UB(std::vector<std::vector<
 }
 
 int main(int argc, char* argv[]){
-    if(argc != 2){
-        std::cout << "Usage: " << argv[0] << " dgp_filename.dat \n";
-        std::cout << "This script is used to get as tight an upper bound as possible using discrete techniques on MinErrDGP1 of a DGP instance \n";
-        return 1;
-    }
+    try {
+    const auto options = parse_cli(argc, argv);
+    const auto start = std::chrono::steady_clock::now();
 
-    auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(argv[1]);
+    auto [edges, vertex_ids, vertex_id_to_name] = parse_dgp_instance_dat_file(options.instance);
     auto adj_list = create_adjacency_list_from_edges(edges, vertex_ids.size());
 
     auto components = get_connected_components(adj_list, vertex_ids);
     std::vector<std::vector<int>> orderings = create_vertex_orderings(adj_list, components, vertex_ids.size());
 
-    std::vector<int> ordering = orderings[0];
-    for(auto& id: ordering){
-        std::cout << id << ": " << vertex_id_to_name[id] << " ";
-    }
-    std::cout << "\n";
-
     double min_error {0.0};
     std::unordered_map<int, double> best_embedding = compute_min_Err_DGP1_UB(orderings, adj_list, min_error, vertex_id_to_name);
 
-    std::cout << "Have found an optimal embedding with error: " << min_error << "\n";
-    display_1Dembedding(best_embedding, vertex_id_to_name);
-
-    verbose_compute_1Dembedding_error(edges, best_embedding, vertex_id_to_name);
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+    emit_result(min_error, elapsed.count(), 0, "complete", options.output);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 
 }
